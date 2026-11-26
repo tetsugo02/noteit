@@ -1,5 +1,22 @@
 # 検証記録
 
+## 2026-11-26の実行環境同梱app
+
+Apple Silicon，macOS 27.2.1で，`npm --prefix apps/desktop run bundle:mac`からリリース版の`noteit.app`を生成しました．サイズは約1.43 GiBです．移動先の要件はApple Silicon／macOS 26.2以降です．MLXのネイティブライブラリの最低OSに合わせ，appのInfo.plistにも下限を設定しました．モデルの重みは含まず，初回利用時に取得します．
+
+- Pythonの回帰テスト67件，Rustの起動テスト5件，Ruff，TypeScript／Viteの本番ビルドに成功しました．
+- Python 3.12.13とCPU／Apple GPU／話者分離の依存パッケージをapp内へインストールしました．PyTorch 2.10.0／torchaudio 2.10.0／TorchCodec 0.10.0の組み合わせを固定しました．
+- FFmpeg 8.0.1／Opus 1.5.2を，Homebrewライブラリの自動検出を無効にしてコンパイルしました．FFmpeg／ffprobeと必要なライブラリ，ライセンス・ソースを同梱しています．
+- Tauriのリソースコピーがシンボリックリンクを実ファイルに変えることを確認しました．TorchCodecの参照先を同梱PyAV内のFFmpeg共有ライブラリへ相対指定し，コピー後も音声をデコードできることを検証しました．
+- 完成app内のネイティブバイナリ450件について，外部の絶対パスへのライブラリ依存，ビルド環境のライブラリ探索パス，対応OSを検査しました．ネストしたバイナリとappへad-hoc署名を付け，`codesign --verify --deep --strict`に成功しました．
+- リポジトリ外の空白を含むパスへ完成appをコピーし，同梱ライブラリのimport，CPU／Metal演算，WAVからOpusへの変換，pydub／TorchCodecによるデコード，共通サービスの起動・終了に成功しました．
+- コピーしたappのネイティブ実行ファイルを，PATHが`/usr/bin:/bin`のみで，ホストPythonの指定が無効な状態から起動しました．サービスがコピー先のapp内Pythonで動くことと，モデル一覧APIの応答を確認しました．検証には専用のデータディレクトリを使い，終了後に検証用サービスとappを停止しています．
+- 同梱Pythonから推論子プロセスを起動し，キャッシュ済みのtinyモデルで，CPU，Apple GPU，CPU＋community話者分離の実音声認識に成功しました．音声はmacOSの`say`で生成し，ネットワークを使わずに既存のモデルキャッシュを読み込みました．
+
+このMacのRust 1.97.1では，リリース用proc-macroのstrip処理によりmacOS 27が読み込めないdylibが生成されました．[Rustの既知の問題](https://github.com/rust-lang/rust/issues/157750)に対応して，releaseプロファイルのstripを無効にするとビルドに成功しました．
+
+別のMac実機，Intel Mac，macOS 26.2上での動作は未検証です．Developer ID署名・公証と自動更新は実装していません．
+
 2026-11-03，Apple SiliconのmacOSで確認しました．実音声テストにはmacOSの`say`で生成した同じ短い英語音声を使用し，先頭に3秒の無音を追加しました．認識モデルは`tiny`，話者分離モデルは`community`，話者数は1です．
 
 | 確認項目 | 結果 |

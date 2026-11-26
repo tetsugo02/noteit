@@ -719,6 +719,15 @@ def ensure_service():
         fcntl.flock(lock, fcntl.LOCK_EX)
         endpoint = read_endpoint(directory)
         if endpoint:
+            if (
+                os.environ.get("NOTEIT_BUNDLED") == "1"
+                and endpoint.get("python") != sys.executable
+            ):
+                raise RuntimeError(
+                    "別の環境のnoteitサービスが起動しています．"
+                    "メニューバーから既存のnoteitを明示終了して，"
+                    "このアプリを再起動してください．"
+                )
             return endpoint
         log_path = directory / "service.log"
         log_path.touch(mode=0o600)
@@ -765,6 +774,7 @@ def run_service():
             endpoint = {
                 "url": f"http://127.0.0.1:{sock.getsockname()[1]}",
                 "token": token,
+                "python": sys.executable,
             }
             path = directory / "endpoint.json"
             temporary = path.with_suffix(".tmp")
@@ -781,7 +791,8 @@ def run_service():
 def main():
     from dotenv import load_dotenv
 
-    load_dotenv()
+    if os.environ.get("NOTEIT_BUNDLED") != "1":
+        load_dotenv()
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "command", choices=["ensure", "run"], default="ensure", nargs="?"

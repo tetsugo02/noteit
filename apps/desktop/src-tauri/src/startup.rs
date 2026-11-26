@@ -31,6 +31,46 @@ fn endpoint(output: Output) -> Result<Endpoint, String> {
         .map_err(|error| format!("共通サービスの起動応答を読み取れません．{error}"))
 }
 
+pub fn ensure_bundled_frontend(resources: &Path) -> Result<Endpoint, String> {
+    let runtime = resources.join("runtime");
+    let python = runtime.join("python/bin/python3.12");
+    for required in [
+        &python,
+        &runtime.join("bin/ffmpeg"),
+        &runtime.join("bin/ffprobe"),
+    ] {
+        if !required.is_file() {
+            return Err(format!(
+                "アプリの同梱ファイルが見つかりません．アプリを再インストールしてください．\n{}",
+                required.display()
+            ));
+        }
+    }
+    let path = std::env::join_paths([
+        runtime.join("bin"),
+        runtime.join("python/bin"),
+        PathBuf::from("/usr/bin"),
+        PathBuf::from("/bin"),
+        PathBuf::from("/usr/sbin"),
+        PathBuf::from("/sbin"),
+    ])
+    .map_err(|error| error.to_string())?;
+    endpoint(
+        Command::new(&python)
+            .args(["-I", "-m", "transcription_worker.frontend", "ensure"])
+            .current_dir(&runtime)
+            .env("PATH", path)
+            .env("NOTEIT_BUNDLED", "1")
+            .env("PYTHONNOUSERSITE", "1")
+            .env("PYTHONDONTWRITEBYTECODE", "1")
+            .env_remove("PYTHONHOME")
+            .env_remove("PYTHONPATH")
+            .env_remove("VIRTUAL_ENV")
+            .output()
+            .map_err(|error| format!("同梱Pythonの起動に失敗しました．\n{error}"))?,
+    )
+}
+
 pub fn ensure_frontend(
     project: &Path,
     python: Option<OsString>,
@@ -76,6 +116,55 @@ pub fn ensure_frontend(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missing_bundle_does_not_fall_back_to_host_python() {
+        let error = ensure_bundled_frontend(Path::new("/missing-noteit-resources"))
+            .err()
+            .unwrap();
+        assert!(error.contains("アプリの同梱ファイル"));
+        assert!(error.contains("runtime/python/bin/python3.12"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn relocated_bundle_uses_its_own_runtime_and_path() {
+        use std::os::unix::fs::PermissionsExt;
+        let directory = std::env::temp_dir().join(format!(
+            "noteit bundled-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let resources = directory.join("original/Resources");
+        let runtime = resources.join("runtime");
+        std::fs::create_dir_all(runtime.join("python/bin")).unwrap();
+        std::fs::create_dir_all(runtime.join("bin")).unwrap();
+        for name in ["ffmpeg", "ffprobe"] {
+            std::fs::write(runtime.join("bin").join(name), "bundled").unwrap();
+        }
+        let python = runtime.join("python/bin/python3.12");
+        std::fs::write(&python, concat!(
+            "#!/bin/sh\n",
+            "[ \"$1\" = -I ] && [ \"$2\" = -m ] && ",
+            "[ \"$3\" = transcription_worker.frontend ] && [ \"$4\" = ensure ] || exit 2\n",
+            "[ \"$NOTEIT_BUNDLED\" = 1 ] && [ \"$PYTHONNOUSERSITE\" = 1 ] || exit 3\n",
+            "runtime=${0%/python/bin/python3.12}\n",
+            "[ \"$PWD\" -ef \"$runtime\" ] || exit 4\n",
+            "[ \"$PATH\" = \"$runtime/bin:$runtime/python/bin:/usr/bin:/bin:/usr/sbin:/sbin\" ] || exit 4\n",
+            "[ -z \"$PYTHONHOME$PYTHONPATH$VIRTUAL_ENV\" ] || exit 5\n",
+            "printf '%s\\n' '{\"url\":\"http://127.0.0.1:8765\",\"token\":\"bundled\"}'\n",
+        )).unwrap();
+        std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let moved = directory.join("Moved noteit.app");
+        std::fs::rename(directory.join("original"), &moved).unwrap();
+        let result = ensure_bundled_frontend(&moved.join("Resources"));
+        std::fs::remove_dir_all(directory).unwrap();
+        let endpoint = result.unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(endpoint.token, "bundled");
+    }
 
     #[test]
     fn missing_uv_reports_an_actionable_error() {

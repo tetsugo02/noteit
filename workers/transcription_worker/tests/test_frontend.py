@@ -64,6 +64,38 @@ def wait_until(predicate, timeout=10):
     raise AssertionError("Timed out")
 
 
+def test_bundled_service_rejects_an_existing_development_runtime(tmp_path, monkeypatch):
+    from transcription_worker import frontend
+
+    monkeypatch.setenv("NOTEIT_BUNDLED", "1")
+    monkeypatch.setattr(frontend, "data_directory", lambda: tmp_path)
+    monkeypatch.setattr(
+        frontend,
+        "read_endpoint",
+        lambda _: {
+            "url": "http://127.0.0.1:1234",
+            "token": "test",
+            "python": "/old/venv/python",
+        },
+    )
+    with pytest.raises(RuntimeError, match="既存のnoteitを明示終了"):
+        frontend.ensure_service()
+
+
+def test_bundled_service_reuses_the_same_runtime(tmp_path, monkeypatch):
+    from transcription_worker import frontend
+
+    endpoint = {
+        "url": "http://127.0.0.1:1234",
+        "token": "test",
+        "python": sys.executable,
+    }
+    monkeypatch.setenv("NOTEIT_BUNDLED", "1")
+    monkeypatch.setattr(frontend, "data_directory", lambda: tmp_path)
+    monkeypatch.setattr(frontend, "read_endpoint", lambda _: endpoint)
+    assert frontend.ensure_service() == endpoint
+
+
 def test_profiles_keep_job_route_and_secret_revision(front, tmp_path):
     front._run = Mock()  # isolate submission snapshot from transport
     audio = tmp_path / "recording.wav"

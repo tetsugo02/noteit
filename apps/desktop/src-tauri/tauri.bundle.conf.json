@@ -1,0 +1,8 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "active": true,
+    "resources": {"bundled/runtime/": "runtime/"},
+    "macOS": {"minimumSystemVersion": "26.2"}
+  }
+}

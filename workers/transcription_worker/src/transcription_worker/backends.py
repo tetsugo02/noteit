@@ -12,6 +12,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, Protocol
@@ -115,8 +116,16 @@ class LocalBackend:
 def compress_for_upload(source: Path, destination: Path) -> None:
     """Re-encode to 16 kHz mono Opus: what the models use, ~10x smaller."""
     ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg is None and sys.platform == "darwin":
+        # Finder-launched apps do not inherit the interactive shell's PATH.
+        ffmpeg = shutil.which("ffmpeg", path="/opt/homebrew/bin:/usr/local/bin")
     if ffmpeg is None:
-        raise RuntimeError("ffmpeg is required to upload audio to the server.")
+        raise RuntimeError(
+            "ffmpeg is required to upload audio to the server. "
+            "Install it (on macOS: brew install ffmpeg), then fully quit "
+            "and restart noteit. For a custom installation, add its bin "
+            "directory to the service's PATH."
+        )
     subprocess.run(
         [ffmpeg, "-nostdin", "-loglevel", "error", "-y", "-i", str(source),
          "-vn", "-ac", "1", "-ar", "16000", "-c:a", "libopus", "-b:a", "32k",

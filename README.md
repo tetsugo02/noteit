@@ -1,6 +1,6 @@
 # noteit
 
-MacのデスクトップGUIとstdio MCPから利用する音声文字起こしツール．設定・履歴・結果を共通のPythonサービスで管理し，このMacのCPU／Apple GPU，または指定したHTTP推論サーバーで処理します．開発起動を対象とし，配布・署名・自動更新は含みません．
+MacのデスクトップGUIとstdio MCPから利用する音声文字起こしツール．設定・履歴・結果を共通のPythonサービスで管理し，このMacのCPU／Apple GPU，または指定したHTTP推論サーバーで処理します．Python・推論ライブラリ・FFmpegを同梱したMac用appを作成できます．モデルは初回利用時に取得します．
 
 ```text
 Tauri 2 / React ─Rust IPC─┐
@@ -38,13 +38,36 @@ GUIは初期状態で「このMac」「small」「話者分離OFF」です．音
 
 開発起動のTauriは`uv run --frozen --directory workers/transcription_worker noteit-front ensure`でPythonサービスを起動・再利用します．別のPython環境を使う場合は，パッケージをインストールしたPythonの絶対パスを`NOTEIT_PYTHON`に指定してください．推論ライブラリを追加・更新した際はトレイから明示終了し，再起動してください．
 
-Finderから起動するローカル用の`.app`は，リポジトリのルートで次のコマンドを実行して作成できます．出力先は`apps/desktop/src-tauri/target/debug/bundle/macos/noteit.app`です．このアプリもビルド時のリポジトリ内にあるPythonサービスを参照するため，リポジトリの移動後は再ビルドしてください．Python環境は別途必要で，配布用の自己完結したアプリではありません．
+## 実行環境を同梱したMac app
+
+リポジトリのルートで次のコマンドを実行します．ビルドするMacには上記の開発ツールと`pkg-config`が必要です．初回はPython・依存パッケージ・FFmpeg／Opusのソースを取得し，FFmpegをコンパイルします．
 
 ```sh
-npm --prefix apps/desktop run tauri -- build --debug --bundles app --config '{"bundle":{"active":true}}'
+brew install pkg-config
+npm --prefix apps/desktop run bundle:mac
+# デバッグ版を作る場合
+npm --prefix apps/desktop run bundle:mac -- --debug
 ```
 
-Finderからの起動ではシェルのPATHを引き継がないため，PATH上に`uv`がなければ`~/.local/bin`，`~/.cargo/bin`，Homebrewの標準インストール先も探索します．共通サービスの起動前に失敗した場合は，エラー内容をダイアログに表示して終了します．Pythonサービスが起動した後の診断は`service.log`を参照してください．
+出力先は`apps/desktop/src-tauri/target/release/bundle/macos/noteit.app`です．デバッグ版は`release`が`debug`になります．`.app`をApplicationsや別の対応Macへコピーして起動できます．移動先でPython・uv・Homebrew・FFmpeg・リポジトリを用意する必要はありません．
+
+現在の同梱ビルドはApple Silicon，macOS 26.2以降が対象です．OSの下限はlockfile内のMLXライブラリに合わせています．Intel Mac／別OS向けの同梱ビルドには対応していません．
+
+同梱内容は，独立したPython 3.12.13，Pythonサービス，CPU用faster-whisper，Apple GPU用mlx-whisper，話者分離用pyannote／PyTorch，FFmpeg／ffprobeです．Pythonは[python-build-standalone](https://docs.astral.sh/python-build-standalone/)を使用し，サービスはTauriの[リソースディレクトリ](https://v2.tauri.app/reference/config/#bundleconfig)内から起動します．利用者のPython環境やシェルのPATHには依存しません．`NOTEIT_PYTHON`は開発起動専用です．
+
+モデルの重みは含みません．初回利用時はインターネット接続が必要で，取得したモデルをユーザーのキャッシュへ保存します．話者分離には従来どおりモデルの利用条件への同意とHugging Faceトークンが必要です．認証情報や開発用`.env`，既存の設定・履歴はappに含めません．
+
+ビルド時にネイティブライブラリの外部参照と対応OSを検査し，appをリポジトリ外の空白を含むパスへコピーして，ライブラリの読み込み，CPU／Metal演算，音声変換，共通サービスの起動・終了を検証します．生成したappにはローカル実行用のad-hoc署名を付けます．公開配布向けのDeveloper ID署名・公証・自動更新は別途必要です．
+
+生成済みappの同梱環境だけを再検証する場合は，次を実行します．
+
+```sh
+uv run --no-project --python 3.12 scripts/bundle_macos.py --verify /path/to/noteit.app
+```
+
+開発起動では，FinderのPATH上に`uv`がなければ`~/.local/bin`，`~/.cargo/bin`，Homebrewの標準インストール先も探索します．起動に失敗した場合はエラー内容をダイアログに表示します．Pythonサービスが起動した後の診断は`service.log`を参照してください．開発版など別の環境のサービスが起動中の場合は，既存のnoteitをメニューバーから明示終了してから同梱版を起動してください．
+
+開発起動で使う`ffmpeg`は，MacではPATHに加えて`/opt/homebrew/bin`，`/usr/local/bin`を探索します．`ffmpeg is required to upload audio to the server`と表示される場合は，`brew install ffmpeg`でインストールし，メニューバーからnoteitを明示終了して再起動してください．同梱版はapp内のFFmpegを使用します．
 
 ## 設定と終了
 

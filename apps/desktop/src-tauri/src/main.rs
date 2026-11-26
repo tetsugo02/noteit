@@ -145,14 +145,22 @@ fn main() {
             save_transcript
         ])
         .setup(|app| {
-            let project = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../../workers/transcription_worker");
-            let home = app.path().home_dir().ok();
-            let endpoint = match startup::ensure_frontend(
-                &project,
-                std::env::var_os("NOTEIT_PYTHON"),
-                startup::uv_candidates(home.as_deref()),
-            ) {
+            let result = if cfg!(dev) {
+                let project = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../../workers/transcription_worker");
+                let home = app.path().home_dir().ok();
+                startup::ensure_frontend(
+                    &project,
+                    std::env::var_os("NOTEIT_PYTHON"),
+                    startup::uv_candidates(home.as_deref()),
+                )
+            } else {
+                app.path()
+                    .resource_dir()
+                    .map_err(|error| error.to_string())
+                    .and_then(|resources| startup::ensure_bundled_frontend(&resources))
+            };
+            let endpoint = match result {
                 Ok(endpoint) => endpoint,
                 Err(error) => {
                     eprintln!("{error}");
